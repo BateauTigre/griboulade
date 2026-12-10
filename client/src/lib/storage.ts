@@ -97,6 +97,12 @@ const LAST_ROOM_KEY = 'griboulade.dernier-salon';
 export const getLastRoom = (): string => read<string>(LAST_ROOM_KEY, '');
 export const setLastRoom = (code: string): void => void write(LAST_ROOM_KEY, code);
 
+// ───────────── Sons (coupés par défaut) ─────────────
+
+const SOUND_KEY = 'griboulade.sons';
+export const getSoundOn = (): boolean => read<boolean>(SOUND_KEY, false) === true;
+export const saveSoundOn = (on: boolean): void => void write(SOUND_KEY, on);
+
 // ───────────── Palette personnalisée ─────────────
 
 const PALETTE_KEY = 'griboulade.palette';

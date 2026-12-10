@@ -4,6 +4,7 @@ import { MIN_PLAYERS, type PlayerView, type RoomState } from '@shared';
 import { Avatar, Button, Card, Pill, cx } from '@/components/ui';
 import { inviteUrl } from '@/lib/config';
 import { kickPlayer, setSpectator, startGame, succeeded, toast } from '@/lib/game';
+import { KindPicker, PartySettingsPanel } from './party/PartySettings';
 import { SettingsPanel } from './SettingsPanel';
 
 async function copy(text: string, message: string): Promise<void> {
@@ -115,6 +116,8 @@ export function Lobby({ room }: { room: RoomState }) {
           </div>
         </Card>
 
+        <KindPicker room={room} />
+
         {/* Joueurs */}
         <Card className="animate-fade-up" style={{ animationDelay: '80ms' }}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -189,7 +192,7 @@ export function Lobby({ room }: { room: RoomState }) {
           {room.you.isHost ? (
             <div className="flex flex-col items-center gap-2">
               <Button size="lg" color="mint" full disabled={missing > 0} loading={starting} onClick={() => void start()}>
-                <Play className="size-6 fill-current" /> Lancer la partie
+                <Play className="size-6 fill-current" /> {room.settings.kind === 'party' ? 'Lancer la soirée' : 'Lancer la partie'}
               </Button>
               <p className="text-center font-bold text-ink-soft">
                 {missing > 0
@@ -202,7 +205,7 @@ export function Lobby({ room }: { room: RoomState }) {
               <span className="animate-bounce-soft text-2xl">⏳</span>
               {missing > 0
                 ? `On attend encore ${missing} joueur${missing > 1 ? 's' : ''}…`
-                : 'En attente de l’hôte pour lancer la partie…'}
+                : `En attente de l’hôte pour lancer la ${room.settings.kind === 'party' ? 'soirée' : 'partie'}…`}
               {ready >= MIN_PLAYERS && (
                 <Pill color="mint">
                   <Check className="size-4" /> Prêts
@@ -214,7 +217,7 @@ export function Lobby({ room }: { room: RoomState }) {
       </div>
 
       <div className="animate-fade-up" style={{ animationDelay: '120ms' }}>
-        <SettingsPanel room={room} />
+        {room.settings.kind === 'party' ? <PartySettingsPanel room={room} /> : <SettingsPanel room={room} />}
       </div>
     </div>
   );

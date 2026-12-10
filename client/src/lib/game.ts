@@ -4,6 +4,7 @@ import type {
   ClientToServerEvents,
   GameSettings,
   NoticeEvent,
+  PartyActionPayload,
   ReactionEvent,
   RoomState,
   ServerToClientEvents,
@@ -223,6 +224,8 @@ export const submitStep = (payload: SubmitPayload) => request('game:submit', pay
 export const editStep = () => request('game:edit');
 export const revealNext = () => request('reveal:next');
 export const replayGame = () => request('game:replay');
+export const partyAction = (payload: PartyActionPayload) => request('party:action', payload);
+export const partyNext = () => request('party:next');
 
 export function sendDraft(payload: SubmitPayload): void {
   if (socket.connected) socket.emit('game:draft', payload);

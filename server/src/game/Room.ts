@@ -4,6 +4,7 @@ import {
   MAX_SPECTATORS,
   MIN_PLAYERS,
   MODE_PRESETS,
+  PARTY_ROUND_OPTIONS,
   REACTION_EMOJIS,
   THEMES,
   computeTotalRounds,
@@ -14,6 +15,8 @@ import {
   type GameRecord,
   type GameSettings,
   type NoticeEvent,
+  type PartyActionPayload,
+  type PartySettings,
   type Phase,
   type PlayerInfo,
   type PlayerView,
@@ -26,6 +29,8 @@ import {
 } from '../../../shared/src/index';
 import { computeAwards, computeStats, publicBooks, type InternalBook, type InternalPage } from './awards';
 import { bookIndexFor } from './chain';
+import { catalog, gameById } from './games/registry';
+import { Party, type PartyMember, type PartySnapshot } from './Party';
 import { decodeImageDataUrl, newId, sanitizeAvatar, sanitizeName, sanitizeText, shuffle } from './util';
 
 /** Délai pendant lequel un joueur déconnecté est encore attendu avant de passer à la suite. */
@@ -107,6 +112,9 @@ export interface RoomSnapshot {
   reveal: { bookIndex: number; step: number } | null;
   result: GameRecord | null;
   kicked: string[];
+  /** Absents des sauvegardes d'avant le mode Soirée. */
+  party?: PartySnapshot | null;
+  seenContent?: string[];
 }
 
 const isPlayPhase = (phase: Phase): phase is StepKind => phase === 'write' || phase === 'draw' || phase === 'guess';
@@ -121,9 +129,20 @@ function validTime(value: unknown, fallback: number): number {
   return clampInt(value, 10, 600, fallback);
 }
 
+function sanitizeParty(current: PartySettings, patch: Partial<PartySettings> | undefined): PartySettings {
+  const next = { ...current };
+  if (!patch || typeof patch !== 'object') return next;
+  if ((PARTY_ROUND_OPTIONS as readonly unknown[]).includes(patch.rounds)) next.rounds = patch.rounds as number;
+  if (patch.pack === 'public' || patch.pack === 'info') next.pack = patch.pack;
+  if (Array.isArray(patch.games)) next.games = [...new Set(patch.games)].filter((id) => typeof id === 'string' && gameById(id)).slice(0, 50);
+  return next;
+}
+
 export function sanitizeSettings(current: GameSettings, patch: Partial<GameSettings> | undefined): GameSettings {
   const next: GameSettings = { ...current };
   if (!patch || typeof patch !== 'object') return next;
+  if (patch.kind === 'classic' || patch.kind === 'party') next.kind = patch.kind;
+  next.party = sanitizeParty(current.party, patch.party);
   if (patch.mode === 'normal' || patch.mode === 'fast') {
     if (patch.mode !== current.mode) Object.assign(next, MODE_PRESETS[patch.mode]);
     next.mode = patch.mode;
@@ -157,6 +176,9 @@ export class Room {
   private game: GameState | null = null;
   private reveal: { bookIndex: number; step: number } | null = null;
   private result: GameRecord | null = null;
+  private party: Party | null = null;
+  /** Contenus déjà joués dans ce salon, pour ne pas les revoir d'une soirée à l'autre. */
+  private seenContent = new Set<string>();
   private kicked = new Set<string>();
   private advancing = false;
   private lastTick: number;
@@ -228,7 +250,8 @@ export class Room {
 
     const inLobby = this.phase === 'lobby';
     const spectators = [...this.members.values()].filter((m) => m.spectator).length;
-    const hasSeat = inLobby && this.playerCount < this.settings.maxPlayers;
+    // Pendant une soirée, un retardataire prend une place et joue dès la manche suivante.
+    const hasSeat = (inLobby || this.phase === 'party') && this.playerCount < this.settings.maxPlayers;
     let spectator = Boolean(input.spectator);
     let autoSpectator = false;
 
@@ -277,7 +300,7 @@ export class Room {
   leave(pid: string): void {
     const m = this.members.get(pid);
     if (!m) return;
-    const inGame = this.game?.order.includes(pid) && this.phase !== 'lobby';
+    const inGame = (this.game?.order.includes(pid) || this.party?.hasPlayed(pid)) && this.phase !== 'lobby';
     if (inGame) {
       m.left = true;
       m.connected = false;
@@ -338,6 +361,13 @@ export class Room {
     for (const m of [...this.members.values()]) if (!m.connected) this.members.delete(m.pid);
 
     const now = this.deps.now();
+    if (this.settings.kind === 'party') {
+      this.deleteDrawings();
+      this.party = Party.start(this.settings.party, this.seenContent, now);
+      this.phase = 'party';
+      this.touch();
+      return OK;
+    }
     const order = shuffle(players.map((m) => m.pid));
     let theme: string | null = null;
     if (this.settings.themesEnabled) {
@@ -573,9 +603,74 @@ export class Room {
     this.deps.changed(this);
   }
 
+  // ───────────────────────────── Soirée ─────────────────────────────
+
+  private partyMembers(now: number): PartyMember[] {
+    return [...this.members.values()].map((m) => ({
+      pid: m.pid,
+      name: m.name,
+      avatar: m.avatar,
+      playing: !m.spectator && !m.left,
+      connected: m.connected,
+      awaited: !m.left && (m.connected || (m.disconnectedAt !== null && now - m.disconnectedAt < DISCONNECT_GRACE_MS)),
+    }));
+  }
+
+  private partyChanged(): void {
+    if (this.party?.isOver) this.phase = 'end';
+    this.touch();
+  }
+
+  /** Action d'un joueur dans un mini-jeu. Les images sont vérifiées et enregistrées ici. */
+  async partyAction(pid: string, payload: PartyActionPayload): Promise<Result> {
+    const party = this.party;
+    if (!party) return fail('Aucune soirée en cours.');
+    const allowed = party.check(pid, payload, this.deps.now());
+    if (!allowed.ok) return allowed;
+    let drawingId: string | undefined;
+    if (payload.drawing !== undefined) {
+      const image = decodeImageDataUrl(payload.drawing);
+      if (!image) return fail('Dessin invalide ou trop lourd.');
+      drawingId = newId(16);
+      await this.deps.saveDrawing(drawingId, this.code, image.mime, image.data);
+      // L'enregistrement est asynchrone : l'étape a pu se terminer entre-temps.
+      const still = this.party === party ? party.check(pid, payload, this.deps.now()) : fail('Trop tard, cette étape est terminée.');
+      if (!still.ok) {
+        this.deps.deleteDrawing(drawingId);
+        return still;
+      }
+    }
+    const now = this.deps.now();
+    const action = { type: String(payload.type), text: payload.text, value: payload.value, choice: payload.choice, drawingId };
+    const res = party.action(pid, action, this.partyMembers(now), now);
+    if (!res.ok) {
+      if (drawingId) this.deps.deleteDrawing(drawingId);
+      return res;
+    }
+    if (res.discardDrawing) this.deps.deleteDrawing(res.discardDrawing);
+    this.partyChanged();
+    return OK;
+  }
+
+  partyNext(pid: string): Result {
+    if (pid !== this.hostPid) return fail('Seul l’hôte peut passer à la suite.');
+    if (!this.party) return fail('Aucune soirée en cours.');
+    const now = this.deps.now();
+    const res = this.party.next(this.partyMembers(now), now);
+    if (res.ok) this.partyChanged();
+    return res;
+  }
+
+  /** Les dessins d'une soirée n'apparaissent dans aucune galerie : ils disparaissent avec elle. */
+  deleteDrawings(): void {
+    for (const id of this.party?.drawings ?? []) this.deps.deleteDrawing(id);
+  }
+
   replay(pid: string): Result {
     if (pid !== this.hostPid) return fail('Seul l’hôte peut relancer une partie.');
     if (this.phase !== 'end') return fail('La partie n’est pas terminée.');
+    this.deleteDrawings();
+    this.party = null;
     this.game = null;
     this.reveal = null;
     this.result = null;
@@ -593,13 +688,15 @@ export class Room {
     return OK;
   }
 
+  private playerInfo(pid: string): PlayerInfo {
+    const m = this.members.get(pid);
+    return { pid, name: m?.name ?? 'Joueur parti', avatar: m?.avatar ?? sanitizeAvatar(null) };
+  }
+
   private buildRecord(): GameRecord {
     const g = this.game!;
     const endedAt = g.endedAt ?? this.deps.now();
-    const players: PlayerInfo[] = g.order.map((pid) => {
-      const m = this.members.get(pid);
-      return { pid, name: m?.name ?? 'Joueur parti', avatar: m?.avatar ?? sanitizeAvatar(null) };
-    });
+    const players: PlayerInfo[] = g.order.map((pid) => this.playerInfo(pid));
     const stats = computeStats(g.books, g.startedAt, endedAt);
     return {
       id: g.id,
@@ -617,7 +714,7 @@ export class Room {
 
   // ───────────────────────────── Horloge ─────────────────────────────
 
-  /** Appelé chaque seconde par le gestionnaire de salons. */
+  /** Appelé plusieurs fois par seconde par le gestionnaire de salons. */
   tick(now: number): void {
     const dt = Math.max(0, now - this.lastTick);
     this.lastTick = now;
@@ -625,6 +722,7 @@ export class Room {
     if (this.connectedCount === 0) {
       // Personne en ligne (ex. redémarrage du serveur) : la partie est mise en pause.
       if (this.game?.deadline) this.game.deadline += dt;
+      this.party?.shift(dt);
       for (const m of this.members.values()) if (m.disconnectedAt !== null) m.disconnectedAt = now;
       return;
     }
@@ -642,6 +740,7 @@ export class Room {
     }
     this.ensureHost(now);
     if (isPlayPhase(this.phase)) void this.maybeAdvance(now);
+    if (this.phase === 'party' && this.party?.tick(this.partyMembers(now), now)) this.partyChanged();
   }
 
   /** Transmet le rôle d'hôte si l'hôte est parti ou déconnecté depuis trop longtemps. */
@@ -705,7 +804,7 @@ export class Room {
       connected: m.connected,
       isHost: m.pid === this.hostPid,
       spectator: g ? !g.order.includes(m.pid) : m.spectator,
-      done: Boolean(playing && g?.submissions[m.pid]),
+      done: Boolean(playing && g?.submissions[m.pid]) || Boolean(this.party?.showsDone(m.pid)),
     }));
 
     let task: TaskView | null = null;
@@ -757,6 +856,8 @@ export class Room {
       task,
       reveal,
       result: this.phase === 'end' ? this.result : null,
+      party: this.party?.view(pid, !me.spectator, (id) => this.playerInfo(id)) ?? null,
+      catalog: this.phase === 'lobby' ? catalog() : [],
     };
   }
 
@@ -784,6 +885,8 @@ export class Room {
       reveal: this.reveal,
       result: this.result,
       kicked: [...this.kicked],
+      party: this.party?.snapshot(this.deps.now()) ?? null,
+      seenContent: [...this.seenContent],
     };
   }
 
@@ -802,6 +905,10 @@ export class Room {
     room.reveal = snapshot.reveal;
     room.result = snapshot.result;
     room.kicked = new Set(snapshot.kicked ?? []);
+    room.seenContent = new Set(snapshot.seenContent ?? []);
+    room.party = snapshot.party ? Party.restore(snapshot.party, room.seenContent, now, DISCONNECT_GRACE_MS) : null;
+    // Soirée impossible à reprendre (mini-jeu retiré entre-temps) : retour en salle d'attente.
+    if (!room.party && (room.phase === 'party' || (room.phase === 'end' && !room.result))) room.phase = 'lobby';
     room.lastConnectedAt = now;
     room.lastTick = now;
     return room;

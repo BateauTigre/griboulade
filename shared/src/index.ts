@@ -3,7 +3,10 @@
  * Ce fichier ne dépend d'aucune bibliothèque : il peut être importé des deux côtés.
  */
 
+import { DEFAULT_PARTY_SETTINGS, type GameKind, type MiniGameMeta, type PartyActionPayload, type PartySettings, type PartyView } from './party';
+
 export * from './phrases';
+export * from './party';
 
 // ───────────────────────────── Constantes ─────────────────────────────
 
@@ -37,6 +40,9 @@ export const AVATAR_COLORS = [
 export type GameMode = 'normal' | 'fast';
 
 export interface GameSettings {
+  /** Griboulade classique ou soirée de mini-jeux. */
+  kind: GameKind;
+  party: PartySettings;
   mode: GameMode;
   /** Nombre d'étapes après la phrase de départ. 0 = automatique (selon le nombre de joueurs). */
   rounds: number;
@@ -58,6 +64,8 @@ export const MODE_PRESETS: Record<GameMode, Pick<GameSettings, 'writeTime' | 'dr
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  kind: 'classic',
+  party: DEFAULT_PARTY_SETTINGS,
   mode: 'normal',
   rounds: 0,
   ...MODE_PRESETS.normal,
@@ -117,7 +125,7 @@ export interface PlayerView extends PlayerInfo {
   done: boolean;
 }
 
-export type Phase = 'lobby' | 'write' | 'draw' | 'guess' | 'reveal' | 'end';
+export type Phase = 'lobby' | 'write' | 'draw' | 'guess' | 'reveal' | 'party' | 'end';
 
 export interface Page {
   kind: 'text' | 'drawing';
@@ -211,6 +219,10 @@ export interface RoomState {
   task: TaskView | null;
   reveal: RevealView | null;
   result: GameRecord | null;
+  /** Soirée en cours (phases « party » et « end »). */
+  party: PartyView | null;
+  /** Mini-jeux disponibles, envoyés en salle d'attente uniquement. */
+  catalog: MiniGameMeta[];
 }
 
 export interface RoomSummary {
@@ -266,6 +278,9 @@ export interface ClientToServerEvents {
   'reveal:next': (ack?: Ack) => void;
   'reveal:react': (p: { emoji: string }) => void;
   'game:replay': (ack?: Ack) => void;
+  'party:action': (p: PartyActionPayload, ack?: Ack) => void;
+  /** L'hôte passe la règle, la révélation ou le classement. */
+  'party:next': (ack?: Ack) => void;
 }
 
 export interface ServerToClientEvents {

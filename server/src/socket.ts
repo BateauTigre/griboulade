@@ -2,6 +2,7 @@ import type { Server, Socket } from 'socket.io';
 import type { Ack, ClientToServerEvents, ServerToClientEvents } from '../../shared/src/index';
 import type { RoomManager } from './game/RoomManager';
 import type { Room } from './game/Room';
+import { RateLimiter, TokenBucket } from './rateLimit';
 import { isValidToken, normalizeRoomCode } from './game/util';
 
 interface SocketData {
@@ -16,9 +17,31 @@ const reply = (ack: unknown, res: { ok: true; [k: string]: unknown } | { ok: fal
   if (typeof ack === 'function') (ack as Ack<Record<string, unknown>>)(res as never);
 };
 
+/** Adresse du visiteur derrière le proxy de l'hébergeur. Gardée en mémoire quelques minutes, jamais enregistrée. */
+function clientAddress(socket: GameSocket): string {
+  const forwarded = socket.handshake.headers['x-forwarded-for'];
+  // La première adresse est celle du visiteur. Elle peut être falsifiée, mais la dernière serait celle d'un
+  // proxy commun à tout le monde : on bloquerait alors des joueurs innocents.
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
+  return first || socket.handshake.address;
+}
+
 /** Branche les événements temps réel sur la logique des salons. */
 export function registerSocketHandlers(io: GameServer, rooms: RoomManager): void {
+  const creations = new RateLimiter(30, 30 / 600);
   io.on('connection', (socket: GameSocket) => {
+    // Chaque connexion a un budget de messages ; un joueur normal en est très loin.
+    const bucket = new TokenBucket(40, 15);
+    let warnedAt = 0;
+    socket.use((packet, next) => {
+      if (bucket.take()) return next();
+      const ack = packet[packet.length - 1];
+      reply(ack, { ok: false, error: 'Doucement ! Trop de messages d’un coup.' });
+      if (Date.now() - warnedAt > 60_000) {
+        warnedAt = Date.now();
+        console.warn('[socket] rythme de messages dépassé, messages ignorés');
+      }
+    });
     /** Salon courant de ce socket, si le joueur y est toujours rattaché. */
     const current = (): { room: Room; pid: string } | null => {
       const { code, pid } = socket.data;
@@ -50,6 +73,7 @@ export function registerSocketHandlers(io: GameServer, rooms: RoomManager): void
 
     socket.on('room:create', (p, ack) => {
       if (!p || !isValidToken(p.token)) return reply(ack, { ok: false, error: 'Requête invalide.' });
+      if (!creations.take(clientAddress(socket))) return reply(ack, { ok: false, error: 'Trop de salons créés d’affilée, réessaie dans quelques minutes.' });
       if (rooms.size >= 500) return reply(ack, { ok: false, error: 'Le serveur est plein, réessaie plus tard.' });
       detach(true);
       const room = rooms.create(p.settings);
@@ -124,6 +148,22 @@ export function registerSocketHandlers(io: GameServer, rooms: RoomManager): void
     socket.on('game:replay', (ack) => {
       const ctx = current();
       reply(ack, ctx ? ctx.room.replay(ctx.pid) : { ok: false, error: 'Salon introuvable.' });
+    });
+
+    socket.on('party:action', async (p, ack) => {
+      const ctx = current();
+      if (!ctx) return reply(ack, { ok: false, error: 'Salon introuvable.' });
+      try {
+        reply(ack, await ctx.room.partyAction(ctx.pid, p));
+      } catch (err) {
+        console.error('[party] action :', err);
+        reply(ack, { ok: false, error: 'Erreur du serveur, réessaie.' });
+      }
+    });
+
+    socket.on('party:next', (ack) => {
+      const ctx = current();
+      reply(ack, ctx ? ctx.room.partyNext(ctx.pid) : { ok: false, error: 'Salon introuvable.' });
     });
 
     socket.on('disconnect', () => detach(false));

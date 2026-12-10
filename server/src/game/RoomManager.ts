@@ -4,6 +4,8 @@ import { Room, type RoomDeps, type RoomSnapshot } from './Room';
 import { generateRoomCode } from './util';
 
 const PERSIST_DEBOUNCE_MS = 400;
+/** Assez court pour que le signal du Réflexe et la fin des manches ne tombent pas à la seconde pile. */
+const TICK_MS = 250;
 const DRAWING_CACHE_SIZE = 400;
 /** Durée de vie d'un salon sans aucun membre connecté. */
 const EMPTY_TTL_MS = { lobby: 10 * 60_000, playing: 60 * 60_000, end: 30 * 60_000 };
@@ -97,7 +99,7 @@ export class RoomManager {
   }
 
   startClock(): void {
-    this.ticker ??= setInterval(() => this.tick(), 1000);
+    this.ticker ??= setInterval(() => this.tick(), TICK_MS);
   }
 
   private tick(): void {
@@ -111,6 +113,7 @@ export class RoomManager {
   }
 
   private remove(code: string): void {
+    this.rooms.get(code)?.deleteDrawings();
     this.rooms.delete(code);
     const timer = this.persistTimers.get(code);
     if (timer) clearTimeout(timer);

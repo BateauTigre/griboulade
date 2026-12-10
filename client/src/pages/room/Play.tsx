@@ -44,8 +44,8 @@ function StepHeader({ room }: { room: RoomState }) {
 }
 
 /** Qui a déjà rendu sa copie ? */
-function Progress({ room }: { room: RoomState }) {
-  const players = room.players.filter((p) => !p.spectator);
+export function Progress({ room, only }: { room: RoomState; only?: string[] }) {
+  const players = room.players.filter((p) => (only ? only.includes(p.pid) : !p.spectator));
   return (
     <ul className="flex flex-wrap justify-center gap-3">
       {players.map((p) => (
