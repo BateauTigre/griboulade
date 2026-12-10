@@ -1,6 +1,7 @@
 import type { MiniGameMeta } from '../../../../shared/src/index';
 import { auPif } from './au-pif';
 import { bluff } from './bluff';
+import { croquis } from './croquis';
 import { intrus } from './intrus';
 import { quiADit } from './qui-a-dit';
 import { quiz } from './quiz';
@@ -14,6 +15,7 @@ const GAMES: MiniGame<any>[] = [
   quiz,
   auPif,
   intrus,
+  croquis,
 ];
 
 export const gameById = (id: string): MiniGame | undefined => GAMES.find((g) => g.meta.id === id);
