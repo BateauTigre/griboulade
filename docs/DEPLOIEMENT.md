@@ -276,7 +276,16 @@ git commit -m "Ma modification"
 git push
 ```
 
-Render et Cloudflare (ou Vercel) redéploient tout seuls. Les salons en cours sont sauvegardés à
+### Avant d'ouvrir le jeu à du monde
+
+- Complète `client/src/lib/legal.ts` : au moins une adresse de contact, affichée sur la page
+  `/confidentialite`.
+- Si tu changes d'hébergeur ou `GAME_RETENTION_DAYS`, mets à jour `client/src/pages/Privacy.tsx` : la page
+  annonce Cloudflare, Render, Neon et 30 jours.
+
+### Publier
+
+Render et Cloudflare (ou Vercel) redéploient tout seuls à chaque modification de `main`. Les salons en cours sont sauvegardés à
 l'arrêt du serveur et restaurés au redémarrage : les joueurs sont reconnectés automatiquement.
 
 ---
