@@ -126,6 +126,7 @@ export function Shell({
   wide?: boolean;
   hideLogo?: boolean;
 }) {
+  const inRoom = useGame((s) => s.sessionCode !== null);
   return (
     <div className="flex min-h-dvh flex-col">
       <Backdrop />
@@ -142,6 +143,13 @@ export function Shell({
         <div className="flex items-center gap-2">{right}</div>
       </header>
       <main className={cx('mx-auto w-full flex-1 px-4 pt-4 pb-10 sm:px-6', wide ? 'max-w-7xl' : 'max-w-5xl')}>{children}</main>
+      {!inRoom && (
+        <footer className="px-4 pb-6 text-center text-sm font-bold text-ink-soft">
+          <Link to="/confidentialite" className="underline decoration-2 underline-offset-4 hover:text-ink">
+            Confidentialité et mentions
+          </Link>
+        </footer>
+      )}
     </div>
   );
 }
