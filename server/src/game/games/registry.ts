@@ -5,6 +5,7 @@ import { croquis } from './croquis';
 import { intrus } from './intrus';
 import { quiADit } from './qui-a-dit';
 import { quiz } from './quiz';
+import { reflexe } from './reflexe';
 import type { MiniGame } from './types';
 
 /** Registre des mini-jeux : ajouter un jeu = ajouter une ligne ici (voir README). */
@@ -16,6 +17,7 @@ const GAMES: MiniGame<any>[] = [
   auPif,
   intrus,
   croquis,
+  reflexe,
 ];
 
 export const gameById = (id: string): MiniGame | undefined => GAMES.find((g) => g.meta.id === id);
