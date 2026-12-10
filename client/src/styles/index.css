@@ -2,14 +2,16 @@
 
 /* ───────────── Identité visuelle : encre, papier et couleurs de feutres ───────────── */
 @theme {
-  --font-display: 'Fredoka', ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
-  --font-sans: 'Nunito', ui-rounded, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fredoka Variable', ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
+  --font-sans: 'Nunito Variable', ui-rounded, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --color-ink: #241a4b;
   --color-ink-soft: #5b5180;
   --color-paper: #fff6e5;
   --color-paper-dark: #f6e7c8;
   --color-coral: #ff5d73;
+  /* Corail éclairci : assez pâle pour y écrire à l'encre. */
+  --color-blush: #ffc0c8;
   --color-tangerine: #ff9a3c;
   --color-sun: #ffcf33;
   --color-mint: #2fd9a3;

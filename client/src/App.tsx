@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Gallery, History } from './pages/Archive';
 import { Create, Join } from './pages/CreateJoin';
 import { Home } from './pages/Home';
+import { Privacy } from './pages/Privacy';
 import { Room } from './pages/room/Room';
 
 function ScrollToTop() {
@@ -26,6 +27,7 @@ export function App() {
         <Route path="/salon/:code" element={<Room />} />
         <Route path="/historique" element={<History />} />
         <Route path="/galerie/:id" element={<Gallery />} />
+        <Route path="/confidentialite" element={<Privacy />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

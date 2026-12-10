@@ -104,6 +104,17 @@ export function Home() {
         </ol>
       </section>
 
+      <section className="mx-auto mt-14 max-w-3xl" aria-labelledby="soiree">
+        <Card className="bg-bubble">
+          <h2 id="soiree" className="text-3xl">
+            Et le mode Soirée 🎉
+          </h2>
+          <p className="mt-2 text-lg font-bold">
+            Sept mini-jeux à enchaîner avec un classement général : bluff, quiz, réflexe, intrus, croquis… Crée un salon, choisis « Soirée », et chacun joue sur son téléphone.
+          </p>
+        </Card>
+      </section>
+
       {hasHistory && (
         <p className="mt-10 text-center font-bold text-ink-soft">
           Envie de revoir vos chefs-d’œuvre ?{' '}

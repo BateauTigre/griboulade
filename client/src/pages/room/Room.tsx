@@ -6,6 +6,9 @@ import { Button, Card, Pill, Spinner } from '@/components/ui';
 import { joinRoom, leaveRoom, useGame } from '@/lib/game';
 import { getProfile } from '@/lib/storage';
 import { EndScreen } from './EndScreen';
+import { PartyScreen } from './party/PartyScreen';
+import { Podium } from './party/Podium';
+import { SoundToggle } from './party/SoundToggle';
 import { Lobby } from './Lobby';
 import { Play } from './Play';
 import { Reveal } from './Reveal';
@@ -95,9 +98,10 @@ export function Room() {
 
   return (
     <Shell
-      wide={room.phase === 'lobby'}
+      wide={room.phase === 'lobby' || room.phase === 'party'}
       right={
         <>
+          {room.party && <SoundToggle />}
           <Pill color="white" className="!text-base tracking-widest">
             {room.code}
           </Pill>
@@ -121,6 +125,8 @@ export function Room() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       {(room.phase === 'write' || room.phase === 'draw' || room.phase === 'guess') && <Play room={room} />}
       {room.phase === 'reveal' && room.reveal && <Reveal room={room} />}
+      {room.phase === 'party' && room.party && <PartyScreen room={room} party={room.party} />}
+      {room.phase === 'end' && room.party && <Podium room={room} party={room.party} onLeave={() => void leave()} />}
       {room.phase === 'end' && room.result && <EndScreen room={room} onLeave={() => void leave()} />}
     </Shell>
   );
